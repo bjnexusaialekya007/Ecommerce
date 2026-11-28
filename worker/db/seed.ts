@@ -46,6 +46,6 @@ export function buildSeedStatements(): string[] {
   for (const r of clientConfig.shippingRates) {
     out.push(row('shipping_rates', { id: r.id, zone_code: r.zoneCode, zone_label: r.zoneLabel, min_weight_g: r.minWeightG, max_weight_g: r.maxWeightG, fee_paise: r.feePaise, free_above_paise: r.freeAbovePaise }));
   }
-  out.push(row('settings', { key: 'shop_switch', value: 'auto', updated_at: now }));
+  out.push(row('settings', { key: 'shop_switch', value: 'config', updated_at: now }));
   return out;
 }

@@ -1,8 +1,6 @@
-import fs from 'node:fs';
 import { getTableColumns } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getPlatformProxy } from 'wrangler';
-import { buildSeedStatements } from './seed';
+import { createTestDb } from '../test/d1';
 import { CATALOG_TABLES, CLASSIFICATION, publicColumns } from './classification';
 
 let dispose: () => Promise<void>;
@@ -13,15 +11,9 @@ async function run(sql: string, ...binds: unknown[]) {
 }
 
 beforeAll(async () => {
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false });
-  dispose = proxy.dispose;
-  DB = proxy.env.DB;
-  for (const f of fs.readdirSync('migrations').filter((n) => n.endsWith('.sql')).sort()) {
-    for (const stmt of fs.readFileSync(`migrations/${f}`, 'utf8').split('--> statement-breakpoint')) {
-      if (stmt.trim()) await DB.prepare(stmt.trim()).run();
-    }
-  }
-  for (const s of buildSeedStatements()) await DB.prepare(s).run();
+  const t = await createTestDb();
+  dispose = t.dispose;
+  DB = t.DB;
 }, 60_000);
 afterAll(async () => dispose?.());
 

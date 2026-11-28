@@ -5,5 +5,5 @@ export interface Env {
   DB: D1Database;
   ASSETS?: { fetch(req: Request): Promise<Response> };
 }
-export type AppVars = { requestId: string };
+export type AppVars = { requestId: string; deps: import('./context').Deps };
 export type AppEnv = { Bindings: Env; Variables: AppVars };

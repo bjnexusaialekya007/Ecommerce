@@ -39,3 +39,12 @@ Branch `phase/w2-database`. Added: `worker/db/{schema,classification,seed}.ts`, 
 - Repo hygiene: `.wrangler/state/` (local database files, 21 of them) had been committed by mistake; removed from git and `.wrangler/` added to `.gitignore`.
 Assumptions: the real entity fields (from `src/shared/schemas.ts` and `OrderRecord`) were used, not the earlier draft list; `status` of products and SKUs is classified admin-only for the public selector but the storefront filters on `active` server-side; product/SKU status enums are validated in the app layer (zod), only order-side enums have DB CHECKs.
 NOT RUN: migration against a remote (staging) D1, because no Cloudflare account is connected yet.
+
+## W3 results (real output, 2026-11-29)
+Branch `phase/w3-catalog-quote`. Read side only: `GET /api/catalog`, `GET /api/products/:slug` (with `redirectedFrom` for old slugs), `GET /api/shop-status`, `GET /api/serviceability?pincode=`, `POST /api/cart/quote`. Files: `worker/db/index.ts`, `worker/services/{catalog,config}.ts`, `worker/context.ts`, `worker/routes/catalog.ts`, `worker/test/d1.ts`, `worker/w3.test.ts`.
+- The quote endpoint loads products/SKUs/tiers/coupons from D1 and calls the same `computeQuote` the storefront uses; the client never sends prices.
+- `npm run typecheck` exit 0; `npm test`: 10 files, 89 tests passed (27 new, real local D1).
+- Tests: 14 quote requests from the D1-backed endpoint equal the shared engine on the seed data to the paisa (pickup, IGST courier, local zone, free-shipping threshold, percent and fixed coupons, invalid coupon, stock, sold-out, max per order, unknown SKU, out-of-zone local, closed on weekly off); the shared quote self-test cases pass; client-sent prices are ignored; serialized-response grep finds no wholesale price/MOQ, tier ids, coupon codes, admin allowlist; draft/archived products and SKUs are hidden; D1 shop switch overrides hours and returns SHOP_CLOSED; zones edited in D1 apply without redeploy.
+Assumptions: shop switch values in `settings.shop_switch` are `config|auto|open|closed`; zones and rates in D1 override static config.
+Contract gap: the public catalog returns no coupons, so the admin screens need a coupons endpoint (planned in W6).
+NOT RUN: remote D1 / deployed Worker; wholesale-approved quotes (need sessions, W4).
