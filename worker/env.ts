@@ -7,6 +7,9 @@ export interface Env {
   TURNSTILE_SECRET?: string; // secret
   RESEND_API_KEY?: string; // secret
   MAIL_FROM?: string;
+  RAZORPAY_KEY_ID?: string; // public key id
+  RAZORPAY_KEY_SECRET?: string; // secret
+  RAZORPAY_WEBHOOK_SECRET?: string; // secret
   ASSETS?: { fetch(req: Request): Promise<Response> };
 }
 export type AppVars = { requestId: string; deps: import('./context').Deps; session: import('./context').SessionInfo };
