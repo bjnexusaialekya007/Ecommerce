@@ -7,17 +7,21 @@ import { bodyLimit, sameOrigin } from './middleware/security';
 import { requestId } from './middleware/requestId';
 import { catalogRoutes } from './routes/catalog';
 import { configRoutes } from './routes/config';
-import { defaultDeps, type Deps } from './context';
+import { makeDeps, type Deps } from './context';
+import { loadSession } from './middleware/session';
+import { authRoutes } from './routes/auth';
 
-export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Deps = defaultDeps) {
+export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Partial<Deps> = {}) {
+  const resolved = makeDeps(deps);
   const app = new Hono<AppEnv>();
-  app.use('*', async (c, next) => { c.set('deps', deps); await next(); });
+  app.use('*', async (c, next) => { c.set('deps', resolved); await next(); });
   app.use('*', requestId);
 
   const api = new Hono<AppEnv>();
-  api.use('*', sameOrigin, bodyLimit());
+  api.use('*', sameOrigin, bodyLimit(), loadSession);
   api.get('/health', (c) => c.json({ ok: true, env: c.env?.ENVIRONMENT ?? 'local', requestId: c.get('requestId') }));
   api.route('/', configRoutes);
+  api.route('/', authRoutes);
   api.route('/', catalogRoutes);
   extend?.(api);
   api.all('*', (c) => c.json(envelope('NOT_FOUND', 'Unknown API route.', c.get('requestId')), 404));

@@ -30,12 +30,14 @@ export const catalogRoutes = new Hono<AppEnv>()
     const data = await loadCatalog(getDb(c.env.DB), getBuyer(c).approvedWholesale);
     // Coupon codes are never public. The server validates a code at quote time; admins read coupons through /admin (W6).
     c.header('cache-control', getBuyer(c).approvedWholesale ? 'private, no-store' : 'public, max-age=60');
+    c.header('vary', 'cookie');
     return c.json({ ...data, coupons: [] });
   })
   .get('/products/:slug', async (c) => {
     const data = await loadProductBySlug(getDb(c.env.DB), c.req.param('slug'), getBuyer(c).approvedWholesale);
     if (!data) throw fail('NOT_FOUND', 'Product not found');
     c.header('cache-control', getBuyer(c).approvedWholesale ? 'private, no-store' : 'public, max-age=60');
+    c.header('vary', 'cookie');
     return c.json(data);
   })
   .get('/serviceability', async (c) => {
