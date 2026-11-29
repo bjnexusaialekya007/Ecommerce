@@ -7,6 +7,7 @@ import { getDb } from '../db';
 import type { Env } from '../env';
 import { randomToken } from '../lib/crypto';
 import { fail } from '../lib/errors';
+import { insertStmt, type SqlRow } from '../lib/sql';
 import { loadEffectiveConfig } from './config';
 import { computeServerQuote } from './quote';
 import { createProviderOrder } from './razorpay';
@@ -20,16 +21,24 @@ const newPublicCode = (): string => {
   return [...a].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
 };
 
-type Row = Record<string, string | number | null>;
+type Row = SqlRow;
 const camel = (k: string): string => k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 const BOOLS = new Set(['isInterState', 'pricesInclusive', 'amountMismatchFlag', 'emailFailedFlag']);
 
-function insertStmt(db: D1Database, table: string, row: Row): D1PreparedStatement {
-  const cols = Object.keys(row);
-  return db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...Object.values(row));
+// ---------- reading ----------
+function assemble(r: Row, items: Row[], pays: Row[]): OrderRecord {
+  const o: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(r)) o[camel(k)] = BOOLS.has(camel(k)) ? Boolean(v) : v;
+  o.items = items.map((i) => {
+    const x: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(i)) if (k !== 'id' && k !== 'order_id') x[camel(k)] = v;
+    return x;
+  });
+  o.paymentAttempts = pays.map((p) => ({ at: p.created_at, status: p.status, note: p.note ?? '' }));
+  o.emailLog = []; // filled from email_log in W8
+  return o as unknown as OrderRecord;
 }
 
-// ---------- reading ----------
 export async function loadOrder(db: D1Database, where: string, ...bind: unknown[]): Promise<OrderRecord | null> {
   const r = await db.prepare(`SELECT * FROM orders WHERE ${where}`).bind(...bind).first<Row>();
   if (!r) return null;
@@ -37,16 +46,22 @@ export async function loadOrder(db: D1Database, where: string, ...bind: unknown[
     db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY rowid').bind(r.id).all<Row>(),
     db.prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY created_at, rowid').bind(r.id).all<Row>(),
   ]);
-  const o: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(r)) o[camel(k)] = BOOLS.has(camel(k)) ? Boolean(v) : v;
-  o.items = items.results.map((i) => {
-    const x: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(i)) if (k !== 'id' && k !== 'order_id') x[camel(k)] = v;
-    return x;
-  });
-  o.paymentAttempts = pays.results.map((p) => ({ at: p.created_at, status: p.status, note: p.note ?? '' }));
-  o.emailLog = []; // filled from email_log in W8
-  return o as unknown as OrderRecord;
+  return assemble(r, items.results, pays.results);
+}
+
+/** Newest first. Three queries in total however many orders, so the admin list stays cheap. */
+export async function loadOrders(db: D1Database, where: string, bind: unknown[], limit: number): Promise<OrderRecord[]> {
+  const rows = (await db.prepare(`SELECT * FROM orders WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(...bind, limit).all<Row>()).results;
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id as string);
+  const marks = ids.map(() => '?').join(',');
+  const [items, pays] = await Promise.all([
+    db.prepare(`SELECT * FROM order_items WHERE order_id IN (${marks}) ORDER BY rowid`).bind(...ids).all<Row>(),
+    db.prepare(`SELECT * FROM payments WHERE order_id IN (${marks}) ORDER BY created_at, rowid`).bind(...ids).all<Row>(),
+  ]);
+  const by = (list: Row[]) => { const m = new Map<string, Row[]>(); for (const x of list) m.set(x.order_id as string, [...(m.get(x.order_id as string) ?? []), x]); return m; };
+  const im = by(items.results), pm = by(pays.results);
+  return rows.map((r) => assemble(r, im.get(r.id as string) ?? [], pm.get(r.id as string) ?? []));
 }
 
 // ---------- creating ----------

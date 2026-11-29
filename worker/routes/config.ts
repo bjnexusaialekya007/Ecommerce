@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import type { ClientConfig } from '../../src/config/schema';
-import { clientConfig } from '../../src/config/client.config';
 import type { AppEnv } from '../env';
+import { getDb } from '../db';
+import { loadEffectiveConfig } from '../services/config';
 
 // Public subset only. Admin allowlist and anything operational never leaves the server.
 export function toPublicConfig(cfg: ClientConfig): Omit<ClientConfig, 'adminAllowlist'> {
@@ -10,7 +11,7 @@ export function toPublicConfig(cfg: ClientConfig): Omit<ClientConfig, 'adminAllo
   return rest;
 }
 
-export const configRoutes = new Hono<AppEnv>().get('/config/public', (c) => {
+export const configRoutes = new Hono<AppEnv>().get('/config/public', async (c) => {
   c.header('cache-control', 'public, max-age=60');
-  return c.json(toPublicConfig(clientConfig));
+  return c.json(toPublicConfig(await loadEffectiveConfig(getDb(c.env.DB))));
 });
