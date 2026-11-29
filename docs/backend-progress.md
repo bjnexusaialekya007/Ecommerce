@@ -87,3 +87,13 @@ Branch `phase/w6-admin`. Everything under `/api/admin/*` needs an owner session 
 Contract notes for W9: new owner-only reads `GET /admin/catalog`, `/admin/coupons`, `/admin/config` (the screens need them); `adminUpsertProduct` creates drafts; `adminExportAll` returns a file body; `adminRetryEmail` moves to W8.
 Not done in W6 (decided): refunds do not call Razorpay (the owner refunds in the Razorpay dashboard and then marks the order refunded); buyer approved/rejected and order emails come in W8; image upload to R2 is not built (products take an https or /path image URL).
 NOT RUN: remote D1, real Razorpay refund.
+
+## W7 result: SEO at the edge
+- The Worker now owns page routes. Each GET/HEAD path without a file extension returns the SPA shell with that page's real title, description, canonical, robots, Open Graph/Twitter tags, JSON-LD (WebSite, Store, Product, BreadcrumbList) and a `<noscript>` facts block, built from D1 at request time. Catalog edits are live on the next request, no redeploy.
+- Head injection is string-based (not HTMLRewriter) so it is testable in Node; shell tags are stripped first so each appears once; JSON-LD is escaped so owner text cannot break out of the script tag.
+- Status codes: 301 for a renamed product slug, trailing slash and uppercase; 404 + `noindex` for unknown/draft/archived products, unknown categories and unknown paths; private pages (cart, checkout, track, account, admin, order, invoice, wholesale login/register/quote) are 200 + `X-Robots-Tag: noindex`; filtered `/shop?...` is `noindex, follow`.
+- `/sitemap.xml`, `/robots.txt` (follows `seo.aiBots`), `/llms.txt` (404 when `features.llmsTxt` is off) are live from D1. Static pages carry no invented `lastmod`.
+- Only public catalog data is read, so wholesale prices cannot reach any SEO output (tested with and without an approved wholesale cookie).
+- `wrangler.jsonc` `run_worker_first` now sends everything except hashed assets and static files to the Worker, which keeps asset requests off the Worker invocation quota.
+- Tests: `worker/w7.test.ts` 15 tests; full suite 183 passing across 14 files; typecheck clean; `npm run build` OK.
+- NOT RUN: real `wrangler dev` against `dist`, remote D1/Cloudflare, Google Rich Results check. Prerendered static HTML is no longer used for serving.

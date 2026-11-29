@@ -13,6 +13,7 @@ import { authRoutes } from './routes/auth';
 import { adminRoutes } from './routes/admin';
 import { publicQuoteRoutes } from './routes/admin/people';
 import { orderRoutes } from './routes/orders';
+import { seoFileRoutes, servePage } from './routes/seo';
 
 export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Partial<Deps> = {}) {
   const resolved = makeDeps(deps);
@@ -43,7 +44,12 @@ export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Partial<De
   });
 
   // Everything else is the SPA (Workers Static Assets handles it in production).
-  app.all('*', async (c) => (c.env?.ASSETS ? await c.env.ASSETS.fetch(c.req.raw) : c.json(envelope('NOT_FOUND', 'Not found.', c.get('requestId')), 404)));
+  app.route('/', seoFileRoutes);
+  app.all('*', async (c) => {
+    if (!c.env?.ASSETS) return c.json(envelope('NOT_FOUND', 'Not found.', c.get('requestId')), 404);
+    const isPage = (c.req.method === 'GET' || c.req.method === 'HEAD') && !/\.[a-z0-9]{1,8}$/i.test(new URL(c.req.url).pathname);
+    return isPage ? servePage(c) : c.env.ASSETS.fetch(c.req.raw); // files (js, css, images, manifest) pass straight through
+  });
   return app;
 }
 

@@ -20,10 +20,8 @@ export function generateSitemapXml(
   if (config.features.wholesale) staticRoutes.push('/wholesale');
   if (config.features.faq) staticRoutes.push('/faq');
 
-  const urls: Array<{ loc: string; lastmod?: string }> = staticRoutes.map((p) => ({
-    loc: `${base}${p}`,
-    lastmod: new Date().toISOString(),
-  }));
+  // No lastmod for pages whose change date we do not know: a date that changes on every fetch teaches crawlers to ignore it.
+  const urls: Array<{ loc: string; lastmod?: string }> = staticRoutes.map((p) => ({ loc: `${base}${p}` }));
 
   for (const c of categories) {
     if (c.active) {
