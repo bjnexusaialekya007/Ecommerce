@@ -32,5 +32,7 @@ All JSON, same origin, prefix `/api`. Errors: `{ "error": { "code", "message", "
 | /admin/buyers (+approve, reject), /admin/quotes | O | adminGetBuyers, adminApproveBuyer, adminRejectBuyer, adminGetQuotes, adminUpdateQuote | W6 |
 | /admin/shipping-rates, /admin/zones, /admin/coupons/:code, /admin/settings, /admin/shop-switch | O | adminUpdateShippingRates, adminUpdateZones, adminUpsertCoupon, adminUpdateSettings, adminSetShopSwitch | W6 |
 | /admin/reports, /admin/audit, /admin/export | O | adminGetReports, adminGetAudit, adminExportAll | W6 |
-| GET /sitemap.xml, /robots.txt, /llms.txt, GET /invoice/:code?t= | P | | W7/W8 |
+| GET /sitemap.xml, /robots.txt, /llms.txt | W | live from D1, cached 1 h | W7 |
+| GET page routes (`/`, `/shop`, `/p/:slug`, `/c/:slug`, info pages) | W | app shell + real head/JSON-LD/facts; 301 old slug, 404 unknown | W7 |
+| GET /invoice/:code?t= | P | | W8 |
 Method names above must match `src/api/client.ts`; when a method is missing or renamed there, change the table and the shared types first.
