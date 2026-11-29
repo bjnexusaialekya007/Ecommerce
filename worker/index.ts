@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { AppError } from '../src/shared/errors';
-import type { AppEnv } from './env';
+import type { AppEnv, Env } from './env';
+import { retryFailedEmails } from './services/notify';
+import { expireDueOrders, loadOrder } from './services/orders';
 import { envelope, STATUS_BY_CODE } from './lib/errors';
 import { log } from './lib/logger';
 import { bodyLimit, sameOrigin } from './middleware/security';
@@ -53,5 +55,15 @@ export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Partial<De
   return app;
 }
 
+/** Cron (every 5 minutes): free stock held by unpaid orders, and resend mails that failed. Each step is safe to repeat. */
+export async function runScheduled(env: Env, deps: Deps = makeDeps()): Promise<{ expired: number; resent: number }> {
+  const expired = await expireDueOrders(env, deps.now());
+  const resent = await retryFailedEmails(env, deps, (id) => loadOrder(env.DB, 'id = ?', id), { limit: 10 });
+  return { expired, resent };
+}
+
 const app = createApp();
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled: (_e: ScheduledController, env: Env, ctx: ExecutionContext) => { ctx.waitUntil(runScheduled(env)); },
+} satisfies ExportedHandler<Env>;

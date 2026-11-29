@@ -41,7 +41,7 @@ beforeAll(async () => { t = await createTestDb(); }, 60_000);
 afterAll(async () => t?.dispose());
 beforeEach(async () => {
   clock = T0; mails = [];
-  for (const tbl of ['payments', 'reservations', 'order_items', 'orders', 'webhook_events', 'rate_limits', 'invoice_counters']) await t.DB.prepare(`delete from ${tbl}`).run();
+  for (const tbl of ['email_log', 'payments', 'reservations', 'order_items', 'orders', 'webhook_events', 'rate_limits', 'invoice_counters']) await t.DB.prepare(`delete from ${tbl}`).run();
   for (const s of SEED_SKUS) await t.DB.prepare('update skus set stock_qty = ? where id = ?').bind(s.stockQty, s.id).run();
   for (const c of SEED_COUPONS) await t.DB.prepare('update coupons set used_count = ?, max_uses = ?, active = 1 where code = ?').bind(c.usedCount, c.maxUses, c.code).run();
 });

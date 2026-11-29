@@ -34,5 +34,7 @@ All JSON, same origin, prefix `/api`. Errors: `{ "error": { "code", "message", "
 | /admin/reports, /admin/audit, /admin/export | O | adminGetReports, adminGetAudit, adminExportAll | W6 |
 | GET /sitemap.xml, /robots.txt, /llms.txt | W | live from D1, cached 1 h | W7 |
 | GET page routes (`/`, `/shop`, `/p/:slug`, `/c/:slug`, info pages) | W | app shell + real head/JSON-LD/facts; 301 old slug, 404 unknown | W7 |
-| GET /invoice/:code?t= | P | | W8 |
+| GET /orders/:code/invoice?t= | P | getOrderByInvoiceToken (invoice page is the SPA route `/invoice/:code`) | W5 |
+| POST /admin/orders/:id/retry-email | O | adminRetryEmail | W8 |
+| cron `*/5 * * * *` | - | expires unpaid orders, resends failed mail (max 3 tries) | W8 |
 Method names above must match `src/api/client.ts`; when a method is missing or renamed there, change the table and the shared types first.

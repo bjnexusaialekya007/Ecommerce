@@ -7,6 +7,7 @@ import { safeEqual } from '../lib/crypto';
 import { fail } from '../lib/errors';
 import { log } from '../lib/logger';
 import { parseBody } from '../lib/validate';
+import { notifyOrder } from '../services/notify';
 import { createOrder, loadOrder, markPaid, recordPaymentFailure } from '../services/orders';
 import { createProviderOrder, publicKeyId, verifyCheckoutSignature, verifyWebhookSignature } from '../services/razorpay';
 import { rateLimit } from '../services/rateLimit';
@@ -24,6 +25,9 @@ interface RzpEvent {
   payload?: { payment?: { entity?: { id?: string; order_id?: string; amount?: number; status?: string; error_description?: string } } };
 }
 
+/** Mail history and delivery flags are for the owner only. */
+const pub = <T extends { emailLog: unknown[]; emailFailedFlag: boolean }>(o: T): T => ({ ...o, emailLog: [], emailFailedFlag: false });
+
 export const orderRoutes = new Hono<AppEnv>()
   .post('/orders', async (c) => {
     const key = c.req.header('idempotency-key') ?? '';
@@ -31,8 +35,9 @@ export const orderRoutes = new Hono<AppEnv>()
     const body = await parseBody(c, CreateOrderSchema);
     const session = getSession(c);
     const { order, created } = await createOrder(c.env, c.get('deps'), { body, idempotencyKey: key, ip: ipOf(c), buyer: session.buyer, approvedWholesale: getBuyer(c).approvedWholesale });
+    if (created && order.paymentMethod === 'cod') await notifyOrder(c.env, c.get('deps'), order, 'order_placed');
     c.header('cache-control', 'no-store');
-    return c.json(order, created ? 201 : 200);
+    return c.json(pub(order), created ? 201 : 200);
   })
   .get('/orders/:code', async (c) => {
     const code = c.req.param('code').toUpperCase();
@@ -43,7 +48,7 @@ export const orderRoutes = new Hono<AppEnv>()
     const order = /^\d{4}$/.test(last4) ? await loadOrder(c.env.DB, 'public_code = ?', code) : null;
     if (!order || !order.phone.endsWith(last4)) throw fail('NOT_FOUND', 'Order not found, or the phone digits do not match.');
     c.header('cache-control', 'no-store');
-    return c.json(order);
+    return c.json(pub(order));
   })
   .get('/orders/:code/invoice', async (c) => {
     const code = c.req.param('code').toUpperCase();
@@ -52,7 +57,7 @@ export const orderRoutes = new Hono<AppEnv>()
     const order = await loadOrder(c.env.DB, 'public_code = ?', code);
     if (!order || !token || !safeEqual(order.invoiceToken, token)) throw fail('FORBIDDEN', 'This invoice link is not valid.');
     c.header('cache-control', 'no-store');
-    return c.json(order);
+    return c.json(pub(order));
   })
   .post('/payments/razorpay/order', async (c) => {
     const { publicCode } = await parseBody(c, CodeSchema);
@@ -78,7 +83,7 @@ export const orderRoutes = new Hono<AppEnv>()
     // The signature proves Razorpay took a payment on the order we created for exactly this amount; the webhook re-checks the amount.
     await markPaid(c.env, c.get('deps'), { orderId: order.id, razorpayOrderId: b.razorpayOrderId, paymentId: b.razorpayPaymentId, amountPaise: null });
     c.header('cache-control', 'no-store');
-    return c.json({ ok: true, order: await loadOrder(c.env.DB, 'id = ?', order.id) });
+    return c.json({ ok: true, order: pub((await loadOrder(c.env.DB, 'id = ?', order.id))!) });
   })
   .post('/webhooks/razorpay', async (c) => {
     const raw = await c.req.text();

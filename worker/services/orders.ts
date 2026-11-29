@@ -11,6 +11,7 @@ import { insertStmt, type SqlRow } from '../lib/sql';
 import { loadEffectiveConfig } from './config';
 import { computeServerQuote } from './quote';
 import { createProviderOrder } from './razorpay';
+import { notifyOrder } from './notify';
 import { rateLimit } from './rateLimit';
 import { verifyTurnstile } from './turnstile';
 
@@ -26,7 +27,7 @@ const camel = (k: string): string => k.replace(/_([a-z])/g, (_, c: string) => c.
 const BOOLS = new Set(['isInterState', 'pricesInclusive', 'amountMismatchFlag', 'emailFailedFlag']);
 
 // ---------- reading ----------
-function assemble(r: Row, items: Row[], pays: Row[]): OrderRecord {
+function assemble(r: Row, items: Row[], pays: Row[], mails: Row[]): OrderRecord {
   const o: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(r)) o[camel(k)] = BOOLS.has(camel(k)) ? Boolean(v) : v;
   o.items = items.map((i) => {
@@ -35,18 +36,20 @@ function assemble(r: Row, items: Row[], pays: Row[]): OrderRecord {
     return x;
   });
   o.paymentAttempts = pays.map((p) => ({ at: p.created_at, status: p.status, note: p.note ?? '' }));
-  o.emailLog = []; // filled from email_log in W8
+  // bodies are not stored (they are rebuilt from the order on retry); the log keeps who, what, when and the outcome
+  o.emailLog = mails.map((m) => ({ id: m.id, event: m.event, channel: 'email', to: m.to_email, subject: m.subject, text: '', html: '', status: m.status, createdAt: m.created_at, orderCode: r.public_code, ...(m.error ? { error: m.error } : {}) }));
   return o as unknown as OrderRecord;
 }
 
 export async function loadOrder(db: D1Database, where: string, ...bind: unknown[]): Promise<OrderRecord | null> {
   const r = await db.prepare(`SELECT * FROM orders WHERE ${where}`).bind(...bind).first<Row>();
   if (!r) return null;
-  const [items, pays] = await Promise.all([
+  const [items, pays, mails] = await Promise.all([
     db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY rowid').bind(r.id).all<Row>(),
     db.prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY created_at, rowid').bind(r.id).all<Row>(),
+    db.prepare('SELECT * FROM email_log WHERE order_id = ? ORDER BY created_at, rowid').bind(r.id).all<Row>(),
   ]);
-  return assemble(r, items.results, pays.results);
+  return assemble(r, items.results, pays.results, mails.results);
 }
 
 /** Newest first. Three queries in total however many orders, so the admin list stays cheap. */
@@ -55,13 +58,14 @@ export async function loadOrders(db: D1Database, where: string, bind: unknown[],
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id as string);
   const marks = ids.map(() => '?').join(',');
-  const [items, pays] = await Promise.all([
+  const [items, pays, mails] = await Promise.all([
     db.prepare(`SELECT * FROM order_items WHERE order_id IN (${marks}) ORDER BY rowid`).bind(...ids).all<Row>(),
     db.prepare(`SELECT * FROM payments WHERE order_id IN (${marks}) ORDER BY created_at, rowid`).bind(...ids).all<Row>(),
+    db.prepare(`SELECT * FROM email_log WHERE order_id IN (${marks}) ORDER BY created_at, rowid`).bind(...ids).all<Row>(),
   ]);
   const by = (list: Row[]) => { const m = new Map<string, Row[]>(); for (const x of list) m.set(x.order_id as string, [...(m.get(x.order_id as string) ?? []), x]); return m; };
-  const im = by(items.results), pm = by(pays.results);
-  return rows.map((r) => assemble(r, im.get(r.id as string) ?? [], pm.get(r.id as string) ?? []));
+  const im = by(items.results), pm = by(pays.results), em = by(mails.results);
+  return rows.map((r) => assemble(r, im.get(r.id as string) ?? [], pm.get(r.id as string) ?? [], em.get(r.id as string) ?? []));
 }
 
 // ---------- creating ----------
@@ -253,7 +257,10 @@ export async function markPaid(env: Env, deps: Deps, input: { orderId: string; r
   if (o.status === 'expired' && o.coupon_code) stmts.push(db.prepare(`UPDATE coupons SET used_count = used_count + 1 WHERE code = ? AND ${g}`).bind(o.coupon_code, gate));
   await db.batch(stmts);
   const won = await db.prepare('SELECT 1 AS x FROM payments WHERE id = ?').bind(gate).first();
-  return won ? 'paid' : 'already';
+  if (!won) return 'already';
+  const paid = await loadOrder(db, 'id = ?', o.id);
+  if (paid) await notifyOrder(env, deps, paid, 'payment_received');
+  return 'paid';
 }
 
 export async function recordPaymentFailure(env: Env, deps: Deps, input: { orderId: string; razorpayOrderId: string; paymentId: string; reason: string }): Promise<void> {

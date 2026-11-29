@@ -5,6 +5,7 @@ import type { AppEnv } from '../../env';
 import { fail } from '../../lib/errors';
 import { parseBody } from '../../lib/validate';
 import { randomToken } from '../../lib/crypto';
+import { notifyBuyer } from '../../services/notify';
 import { auditStmt } from '../../services/audit';
 import { rowToCustomer } from '../../services/auth';
 import { rateLimit } from '../../services/rateLimit';
@@ -31,6 +32,7 @@ export const adminPeopleRoutes = new Hono<AppEnv>()
       c.env.DB.prepare("UPDATE customers SET wholesale_status = 'approved', approved_at = ?, reject_reason = NULL WHERE id = ?").bind(getNow(c).toISOString(), b.id),
       auditStmt(c, 'wholesale:approve', b.business_name || b.email!, `Approved GSTIN ${b.gstin}`),
     ]);
+    await notifyBuyer(c.env, c.get('deps'), { email: b.email ?? '', name: b.name ?? '' }, 'wholesale_approved');
     return c.json(rowToCustomer(await buyer(c.env.DB, b.id!)));
   })
   .post('/buyers/:id/reject', async (c) => {
@@ -40,6 +42,7 @@ export const adminPeopleRoutes = new Hono<AppEnv>()
       c.env.DB.prepare("UPDATE customers SET wholesale_status = 'rejected', approved_at = NULL, reject_reason = ? WHERE id = ?").bind(reason, b.id),
       auditStmt(c, 'wholesale:reject', b.business_name || b.email!, reason),
     ]);
+    await notifyBuyer(c.env, c.get('deps'), { email: b.email ?? '', name: b.name ?? '', reason }, 'wholesale_rejected');
     return c.json(rowToCustomer(await buyer(c.env.DB, b.id!)));
   })
   .get('/quotes', async (c) => {

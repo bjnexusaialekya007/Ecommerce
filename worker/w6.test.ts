@@ -51,7 +51,7 @@ beforeAll(async () => {
 afterAll(async () => t?.dispose());
 beforeEach(async () => {
   clock = T0; mails = [];
-  for (const tbl of ['payments', 'reservations', 'order_items', 'orders', 'webhook_events', 'rate_limits', 'invoice_counters', 'audit_log', 'price_log', 'quote_requests']) await t.DB.prepare(`delete from ${tbl}`).run();
+  for (const tbl of ['email_log', 'payments', 'reservations', 'order_items', 'orders', 'webhook_events', 'rate_limits', 'invoice_counters', 'audit_log', 'price_log', 'quote_requests']) await t.DB.prepare(`delete from ${tbl}`).run();
   await t.DB.prepare("delete from settings where key != 'shop_switch'").run();
   await t.DB.prepare("update settings set value = 'config' where key = 'shop_switch'").run();
   for (const s of SEED_SKUS) await t.DB.prepare('update skus set stock_qty = ? where id = ?').bind(s.stockQty, s.id).run();

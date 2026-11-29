@@ -7,6 +7,7 @@ import { randomToken } from '../lib/crypto';
 import { fail } from '../lib/errors';
 import { auditStmt } from './audit';
 import { loadEffectiveConfig } from './config';
+import { notifyOrder, type OrderMailEvent } from './notify';
 import { loadOrder, markPaid } from './orders';
 
 interface Head { id: string; public_code: string; status: OrderStatus; payment_status: string; coupon_code: string | null; razorpay_order_id: string | null; razorpay_payment_id: string | null; amount_mismatch_flag: number }
@@ -45,8 +46,12 @@ export async function transitionOrder(c: Context<AppEnv>, id: string, next: Orde
   if (couponBack && o.coupon_code) stmts.push(db.prepare(`UPDATE coupons SET used_count = used_count - 1 WHERE code = ? AND used_count > 0 AND ${g}`).bind(o.coupon_code, gate));
   await db.batch(stmts);
   if (!(await db.prepare('SELECT 1 AS x FROM audit_log WHERE id = ?').bind(gate).first())) throw fail('VALIDATION', CHANGED);
-  return (await loadOrder(db, 'id = ?', o.id))!;
+  const updated = (await loadOrder(db, 'id = ?', o.id))!;
+  const ev = MAIL_FOR[next];
+  if (ev) await notifyOrder(c.env, c.get('deps'), updated, ev);
+  return ev ? (await loadOrder(db, 'id = ?', o.id))! : updated;
 }
+const MAIL_FOR: Partial<Record<OrderStatus, OrderMailEvent>> = { delivered: 'delivered', cancelled: 'cancelled', refunded: 'refund_issued' };
 
 export interface ShipInput { courierName: string; trackingId: string; trackingUrl?: string; weightG?: number }
 export async function shipOrder(c: Context<AppEnv>, id: string, input: ShipInput) {
@@ -74,6 +79,7 @@ export async function shipOrder(c: Context<AppEnv>, id: string, input: ShipInput
       .bind(input.courierName.trim() || null, awb || null, url, input.weightG ?? null, at, o.id, gate),
   ]);
   if (!(await db.prepare('SELECT 1 AS x FROM audit_log WHERE id = ?').bind(gate).first())) throw fail('VALIDATION', CHANGED);
+  await notifyOrder(c.env, c.get('deps'), (await loadOrder(db, 'id = ?', o.id))!, 'dispatched');
   return (await loadOrder(db, 'id = ?', o.id))!;
 }
 
