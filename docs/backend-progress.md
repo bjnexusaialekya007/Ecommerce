@@ -48,3 +48,15 @@ Branch `phase/w3-catalog-quote`. Read side only: `GET /api/catalog`, `GET /api/p
 Assumptions: shop switch values in `settings.shop_switch` are `config|auto|open|closed`; zones and rates in D1 override static config.
 Contract gap: the public catalog returns no coupons, so the admin screens need a coupons endpoint (planned in W6).
 NOT RUN: remote D1 / deployed Worker; wholesale-approved quotes (need sessions, W4).
+
+## W4 results (real output, 2026-11-29)
+Branch `phase/w4-auth`. Added: `POST /api/auth/otp`, `/auth/verify`, `/auth/logout`, `POST /api/wholesale/register`, `GET /api/wholesale/me`; session middleware (`loadSession`, `requireOwner`, `requireBuyer` for W5/W6); `worker/services/{auth,rateLimit,turnstile,mail}.ts`, `worker/lib/crypto.ts`.
+- `npm run typecheck` exit 0; `npm test`: 11 files, 109 tests passed (20 new, real local D1).
+- OTP: 6 digits (unbiased), HMAC-hashed with a server pepper, 10 min expiry, max 5 attempts, single use (atomic consume), a new code invalidates the old one. Unknown or non-allowlisted emails get the same 200 and no email (no enumeration).
+- Sessions: 256-bit random id in an HttpOnly, SameSite=Lax cookie (`Secure` outside local); only its HMAC is stored. Separate cookies `sid_owner` / `sid_buyer`. Owner 12 h, buyer 14 days. Logout revokes server-side. Owner allowlist re-checked on every request. Wholesale approval is read live from D1, so approve/reject applies on the next request.
+- Rate limits (D1, atomic upsert): OTP request 3 per 15 min per email, 10 per hour per IP; verify 10 per 15 min per email, 30 per 15 min per IP; wholesale register 5 per hour per IP.
+- Turnstile verify service fails closed (missing secret outside local, network error, `success` not true). Resend sender fails hard when unconfigured outside local. Both are covered with fake fetch; Turnstile is wired into order creation in W5.
+- Fails closed: outside local without `SESSION_PEPPER` auth returns 500; the OTP code is returned (`devOtpHint`) only in local.
+Contract differences to handle in W9: (1) `registerWholesale` no longer signs the buyer in; the UI must send them to the OTP step. (2) `requestOtp` returns `ok` for unknown emails; the mock's "email not found" error is gone on purpose. (3) Bad OTP is `UNAUTHENTICATED` (401), field `otp`. (4) `getWholesaleMe` orders/quotes are empty until W5/W6.
+Secrets needed before deploy: `SESSION_PEPPER` (32+ random chars), `TURNSTILE_SECRET`, `RESEND_API_KEY`, `MAIL_FROM`.
+NOT RUN: real Resend delivery, real Turnstile, remote D1.

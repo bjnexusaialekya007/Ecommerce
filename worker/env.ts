@@ -3,7 +3,11 @@
 export interface Env {
   ENVIRONMENT: 'local' | 'staging' | 'production';
   DB: D1Database;
+  SESSION_PEPPER?: string; // secret; required outside local
+  TURNSTILE_SECRET?: string; // secret
+  RESEND_API_KEY?: string; // secret
+  MAIL_FROM?: string;
   ASSETS?: { fetch(req: Request): Promise<Response> };
 }
-export type AppVars = { requestId: string; deps: import('./context').Deps };
+export type AppVars = { requestId: string; deps: import('./context').Deps; session: import('./context').SessionInfo };
 export type AppEnv = { Bindings: Env; Variables: AppVars };
