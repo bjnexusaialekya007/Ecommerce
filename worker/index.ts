@@ -10,6 +10,8 @@ import { configRoutes } from './routes/config';
 import { makeDeps, type Deps } from './context';
 import { loadSession } from './middleware/session';
 import { authRoutes } from './routes/auth';
+import { adminRoutes } from './routes/admin';
+import { publicQuoteRoutes } from './routes/admin/people';
 import { orderRoutes } from './routes/orders';
 
 export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Partial<Deps> = {}) {
@@ -25,6 +27,8 @@ export function createApp(extend?: (api: Hono<AppEnv>) => void, deps: Partial<De
   api.route('/', authRoutes);
   api.route('/', catalogRoutes);
   api.route('/', orderRoutes);
+  api.route('/', publicQuoteRoutes);
+  api.route('/admin', adminRoutes);
   extend?.(api);
   api.all('*', (c) => c.json(envelope('NOT_FOUND', 'Unknown API route.', c.get('requestId')), 404));
   app.route('/api', api);

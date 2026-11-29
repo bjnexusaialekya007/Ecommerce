@@ -30,6 +30,14 @@ export async function loadEffectiveConfig(db: Db): Promise<ClientConfig> {
     cfg.manualShopStatus = sw;
     const note = get('shop_note');
     if (note !== undefined) cfg.manualStatusNote = note;
+    cfg.manualBusyMinutes = Number(get('shop_busy_minutes') ?? 0) || 0;
   }
+  // Owner-editable settings (whitelist). Anything else stays in the customer's config file.
+  const maint = get('maintenance');
+  if (maint === '1' || maint === '0') cfg.maintenance = maint === '1';
+  const dd = Number(get('dispatch_days'));
+  if (Number.isInteger(dd) && dd >= 1 && dd <= 15) cfg.dispatchDays = dd;
+  const wa = get('whatsapp_number');
+  if (wa) cfg.whatsapp = { ...cfg.whatsapp, number: wa };
   return cfg;
 }

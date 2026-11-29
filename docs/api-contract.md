@@ -25,7 +25,9 @@ All JSON, same origin, prefix `/api`. Errors: `{ "error": { "code", "message", "
 | POST /webhooks/razorpay | P (signed) | | W5 |
 | POST /auth/otp, POST /auth/verify, POST /auth/logout | P / B / O | requestOtp, verifyOtp, logout | W4 |
 | POST /wholesale/register, GET /wholesale/me, POST /wholesale/quotes | P / B | registerWholesale, getWholesaleMe, submitQuoteRequest | W4/W6 |
-| /admin/orders (list, detail, transition, ship, resolve-mismatch, retry-email) | O | adminGetOrders, adminGetOrder, adminTransitionOrder, adminMarkShipped, adminResolveMismatch, adminRetryEmail | W6 |
+| /admin/orders (list, detail, transition, ship, resolve-mismatch) | O | adminGetOrders, adminGetOrder, adminTransitionOrder, adminMarkShipped, adminResolveMismatch | W6 |
+| /admin/orders/:id/retry-email | O | adminRetryEmail | W8 (needs email sending) |
+| GET /admin/catalog, GET /admin/coupons, GET /admin/config | O | (new: owner-only full catalog incl. drafts and wholesale prices, all coupons, effective config) | W6 |
 | /admin/products, /admin/skus, /admin/csv/dry-run, /admin/csv/commit | O | adminUpsertProduct, adminUpsertSku, adminCsvDryRun, adminCsvCommit | W6 |
 | /admin/buyers (+approve, reject), /admin/quotes | O | adminGetBuyers, adminApproveBuyer, adminRejectBuyer, adminGetQuotes, adminUpdateQuote | W6 |
 | /admin/shipping-rates, /admin/zones, /admin/coupons/:code, /admin/settings, /admin/shop-switch | O | adminUpdateShippingRates, adminUpdateZones, adminUpsertCoupon, adminUpdateSettings, adminSetShopSwitch | W6 |

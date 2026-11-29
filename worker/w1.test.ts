@@ -5,6 +5,7 @@ import { parseBody } from './lib/validate';
 import { redact } from './lib/logger';
 import { clientConfig } from '../src/config/client.config';
 import { fail } from './lib/errors';
+import { createTestDb } from './test/d1';
 
 const app = createApp();
 const env = { ENVIRONMENT: 'local' as const };
@@ -76,10 +77,12 @@ describe('W1 scaffold', () => {
     expect(res.status).toBe(413);
   });
 
-  it('GET /api/config/public never exposes the admin allowlist', async () => {
-    const res = await app.request('/api/config/public', {}, env);
+  it('GET /api/config/public never exposes the admin allowlist', { timeout: 60_000 }, async () => {
+    const t = await createTestDb(); // the public config now reads owner settings from D1
+    const res = await app.request('/api/config/public', {}, t.env);
     expect(res.status).toBe(200);
     const text = await res.text();
+    await t.dispose();
     for (const e of clientConfig.adminAllowlist) expect(text).not.toContain(e);
     expect(text).not.toContain('adminAllowlist');
     expect((JSON.parse(text) as { brand: { name: string } }).brand.name).toBe(clientConfig.brand.name);
