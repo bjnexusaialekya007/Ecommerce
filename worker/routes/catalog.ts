@@ -8,7 +8,8 @@ import { getDb } from '../db';
 import type { AppEnv } from '../env';
 import { fail } from '../lib/errors';
 import { parseBody } from '../lib/validate';
-import { loadCatalog, loadCoupons, loadProductBySlug } from '../services/catalog';
+import { loadCatalog, loadProductBySlug } from '../services/catalog';
+import { computeServerQuote } from '../services/quote';
 import { loadEffectiveConfig } from '../services/config';
 
 const QuoteRequestSchema = z.object({
@@ -27,14 +28,14 @@ export const catalogRoutes = new Hono<AppEnv>()
     return c.json(getShopStatus(cfg, getNow(c)));
   })
   .get('/catalog', async (c) => {
-    const data = await loadCatalog(getDb(c.env.DB), getBuyer(c).approvedWholesale);
+    const data = await loadCatalog(getDb(c.env.DB), getBuyer(c).approvedWholesale, getNow(c));
     // Coupon codes are never public. The server validates a code at quote time; admins read coupons through /admin (W6).
     c.header('cache-control', getBuyer(c).approvedWholesale ? 'private, no-store' : 'public, max-age=60');
     c.header('vary', 'cookie');
     return c.json({ ...data, coupons: [] });
   })
   .get('/products/:slug', async (c) => {
-    const data = await loadProductBySlug(getDb(c.env.DB), c.req.param('slug'), getBuyer(c).approvedWholesale);
+    const data = await loadProductBySlug(getDb(c.env.DB), c.req.param('slug'), getBuyer(c).approvedWholesale, getNow(c));
     if (!data) throw fail('NOT_FOUND', 'Product not found');
     c.header('cache-control', getBuyer(c).approvedWholesale ? 'private, no-store' : 'public, max-age=60');
     c.header('vary', 'cookie');
@@ -56,23 +57,7 @@ export const catalogRoutes = new Hono<AppEnv>()
   })
   .post('/cart/quote', async (c) => {
     const body = await parseBody(c, QuoteRequestSchema);
-    const db = getDb(c.env.DB);
-    const buyer = getBuyer(c);
-    const [cfg, catalog, couponList] = await Promise.all([loadEffectiveConfig(db), loadCatalog(db, buyer.approvedWholesale), loadCoupons(db)]);
-    // The server loads every price, tax rate and stock number itself; the request carries only sku ids and quantities.
-    const quote = computeQuote({
-      lines: body.lines,
-      buyerType: buyer.approvedWholesale ? 'wholesale' : 'retail',
-      mode: body.mode,
-      pincode: body.pincode,
-      stateCode: body.stateCode,
-      couponCode: body.couponCode,
-      gstin: body.gstin,
-      now: getNow(c),
-      config: cfg,
-      catalog: { products: catalog.products, skus: catalog.skus, tiers: catalog.tiers, coupons: couponList },
-      sessionApprovedWholesale: buyer.approvedWholesale,
-    });
+    const quote = await computeServerQuote(c.env.DB, getNow(c), getBuyer(c).approvedWholesale, body);
     c.header('cache-control', 'no-store');
     return c.json(quote);
   });
