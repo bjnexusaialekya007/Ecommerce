@@ -100,11 +100,11 @@ NOT RUN: remote D1, real Razorpay refund.
 
 ## W8 result: emails, email log, retry, cron
 - `worker/services/notify.ts`: plain-text mails built from the order as it is now. Customer: placed (COD), payment received (with invoice link), dispatched (courier, tracking), delivered, cancelled, refund issued. Owner: new-order alert on COD placed and on payment. Buyer: wholesale approved / rejected (with reason).
-- Sent only by the code path that won the change (payment gate, status gate, idempotent create), so repeat webhooks, double clicks and replays send nothing more. A 9-call simultaneous verify/webhook burst sends one customer mail and one owner alert (mutation-checked: removing the winner check fails that test).
+- Sent only by the code path that won the change (payment gate, status gate, idempotent create), so repeat webhooks, double clicks and replays send nothing more. An 8-call simultaneous verify/webhook burst sends one customer mail and one owner alert (mutation-checked: removing the winner check fails that test).
 - A mail failure never blocks payment or a status change. Every attempt is written to `email_log` (who, event, subject, outcome, attempt, error; bodies are not stored). `orders.email_failed_flag` is true while some mail has failed and not been sent since.
 - Owner sees the log in `emailLog` on admin order reads. Public order responses (create, track, verify, invoice) always return an empty `emailLog` and flag.
 - `POST /admin/orders/:id/retry-email` resends failed mails rebuilt from the current order (attempt + 1); 400 if there is nothing to resend.
 - Cron every 5 minutes (all three wrangler environments): `runScheduled` expires unpaid orders past their hold and frees stock, then retries failed mail, at most 3 attempts in total per mail, 10 per run. The owner can still resend by hand after that.
 - Decided: invoices stay as the existing token-protected JSON + SPA invoice page (no server-rendered PDF); no WhatsApp/SMS.
-- Tests: `worker/w8.test.ts` 9 tests; full suite 191 passing over 15 files; typecheck clean; build OK. W5/W6 test cleanup now also clears `email_log`.
+- Tests: `worker/w8.test.ts` 9 tests; full suite 192 passing over 15 files; typecheck clean; build OK. W5/W6 test cleanup now also clears `email_log`.
 - NOT RUN: real Resend send, a real cron trigger on Cloudflare, remote D1. Mail needs `RESEND_API_KEY` and `MAIL_FROM` (domain verified in Resend) before it sends outside local.
